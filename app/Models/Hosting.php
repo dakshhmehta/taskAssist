@@ -126,11 +126,35 @@ class Hosting extends Model
         return ($this->expiry_date->subDays(15)->lte(now()->endOfDay()));
     }
 
+    /**
+     * Keep the hosting expiry equal to its domain's expiry. When the hosting
+     * has no domain record, fall back to the provider date the caller supplies
+     * (or leave the current expiry alone).
+     */
+    public function alignExpiryWithDomain(Carbon|string|null $fallback = null): void
+    {
+        $domainExpiry = $this->domainLink?->expiry_date;
+
+        if ($domainExpiry) {
+            $this->expiry_date = $domainExpiry;
+
+            return;
+        }
+
+        if ($fallback !== null) {
+            $this->expiry_date = $fallback;
+        }
+    }
+
     public function sync()
     {
-        if ($this->domainLink) {
-            $this->update(['expiry_date' => $this->domainLink->expiry_date]);
+        if (! $this->domainLink) {
+            return false;
         }
+
+        $this->alignExpiryWithDomain();
+
+        return $this->save();
     }
 
     public function getLastInvoicedDateAttribute()

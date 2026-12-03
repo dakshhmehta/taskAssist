@@ -93,7 +93,7 @@ class SyncDomainsFromResellerClubCommand extends Command
             $domain->save();
 
             if ($domain->hosting) {
-                $domain->hosting->update(['expiry_date' => $domain->expiry_date]);
+                $domain->hosting->sync();
             }
 
             $_tlds[] = $domain->tld;
@@ -146,15 +146,11 @@ class SyncDomainsFromResellerClubCommand extends Command
                 'domain' => $hostings[$i]['domain'],
             ]);
 
-            // Sync the renewal date to domain renewal date
-            if ($hosting->domainLink) {
-                $this->info($hosting->domainLink->expiry_date);
-
-                $hosting->expiry_date = $hosting->domainLink->expiry_date;
-            } elseif (! $hosting->expiry_date) {
-                // Only update expiry date if record is being created and hence does not have default expiry date
-                $hosting->expiry_date = Carbon::parse($hostings[$i]['startdate'])->setYear(date('Y'));
-            }
+            // Domain expiry wins; the provider's own dates are only a fallback
+            // for hostings that have no domain record.
+            $hosting->alignExpiryWithDomain(
+                $hosting->expiry_date ?: Carbon::parse($hostings[$i]['startdate'])->setYear(date('Y'))
+            );
             if ($hostings[$i]['suspended'] == 1) {
                 $hosting->suspended_at = now();
             } else {
@@ -218,14 +214,16 @@ class SyncDomainsFromResellerClubCommand extends Command
             $hosting = Hosting::firstOrCreate([
                 'domain' => $hostings[$i]['entity.description'],
             ]);
-            $hosting->expiry_date = date('Y-m-d H:i:s', $hostings[$i]['orders.endtime']);
+            // Keep the hosting expiry equal to the domain expiry; the RC hosting
+            // order date only applies when the domain has no record here.
+            $hosting->alignExpiryWithDomain(date('Y-m-d H:i:s', $hostings[$i]['orders.endtime']));
             $hosting->server = 'rc-in-linux';
 
             $hosting->client_id = $hosting->getLastInvoice()?->client_id;
 
             $hosting->save();
 
-            $hostingTableData[] = [$hostings[$i]['entity.description'], date('d-m-Y', $hostings[$i]['orders.endtime'])];
+            $hostingTableData[] = [$hostings[$i]['entity.description'], optional($hosting->expiry_date)->format('d-m-Y')];
         }
 
         $this->info('Linux Hostings - India');
@@ -247,14 +245,16 @@ class SyncDomainsFromResellerClubCommand extends Command
             $hosting = Hosting::firstOrCreate([
                 'domain' => $hostings[$i]['entity.description'],
             ]);
-            $hosting->expiry_date = date('Y-m-d H:i:s', $hostings[$i]['orders.endtime']);
+            // Keep the hosting expiry equal to the domain expiry; the RC hosting
+            // order date only applies when the domain has no record here.
+            $hosting->alignExpiryWithDomain(date('Y-m-d H:i:s', $hostings[$i]['orders.endtime']));
             $hosting->server = 'rc-us-linux';
 
             $hosting->client_id = $hosting->getLastInvoice()?->client_id;
 
             $hosting->save();
 
-            $hostingTableData[] = [$hostings[$i]['entity.description'], date('d-m-Y', $hostings[$i]['orders.endtime'])];
+            $hostingTableData[] = [$hostings[$i]['entity.description'], optional($hosting->expiry_date)->format('d-m-Y')];
         }
 
         $this->info('Linux Hostings - US');

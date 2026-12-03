@@ -42,7 +42,7 @@ class Domain extends Model
         $this->save();
 
         if ($this->hosting) {
-            $this->hosting->update(['expiry_date' => $this->expiry_date]);
+            $this->hosting->sync();
         }
     }
 
