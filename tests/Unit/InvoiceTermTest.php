@@ -405,4 +405,204 @@ class InvoiceTermTest extends TestCase
         $this->assertSame('error', $payload['status']);
         $this->assertSame(0, Invoice::count());
     }
+
+    public function test_service_invoice_defaults_same_financial_year_expiry_to_the_next_year_for_every_asset_type(): void
+    {
+        $client = $this->client();
+        $package = HostingPackage::create(['storage' => 1000, 'price' => 1500]);
+
+        // A FY 2026-27 renewal: every asset expires five days after the invoice date.
+        $domain = Domain::create([
+            'tld' => 'renewal.com',
+            'client_id' => $client->id,
+            'expiry_date' => '2026-11-20',
+        ]);
+        $hosting = Hosting::create([
+            'domain' => 'renewal.com',
+            'client_id' => $client->id,
+            'package_id' => $package->id,
+            'expiry_date' => '2026-11-20',
+        ]);
+        $email = Email::create([
+            'domain' => 'renewal.com',
+            'provider' => 'google',
+            'client_id' => $client->id,
+            'accounts_count' => 1,
+            'expiry_date' => '2026-11-20',
+        ]);
+
+        $result = (new GenerateServiceInvoice)->handle(new Request([
+            'client_id' => $client->id,
+            'items' => json_encode([
+                ['itemable_type' => 'domain', 'itemable_id' => $domain->id],
+                ['itemable_type' => 'hosting', 'itemable_id' => $hosting->id],
+                ['itemable_type' => 'email', 'itemable_id' => $email->id],
+            ]),
+            'date' => '2026-11-16',
+        ]));
+
+        $payload = json_decode((string) $result->content(), true);
+        $this->assertSame('success', $payload['status'], $payload['message'] ?? '');
+
+        $items = Invoice::findOrFail($payload['invoice']['id'])->items;
+
+        // Only the year moves: 20-11-2026 becomes 20-11-2027 for domain, hosting and email.
+        foreach ($items as $item) {
+            $this->assertSame('2027-11-20', $item->expiry_date->format('Y-m-d'));
+        }
+
+        // The renewal still costs one year, not two.
+        $domainItem = $items->firstWhere('itemable_type', Domain::class);
+        $this->assertEquals(config('pricing.domains.com'), $domainItem->price);
+    }
+
+    public function test_asset_invoice_defaults_same_financial_year_expiry_to_the_next_year(): void
+    {
+        $client = $this->client();
+        Domain::create([
+            'tld' => 'assetrenewal.com',
+            'client_id' => $client->id,
+            'expiry_date' => '2026-11-20',
+        ]);
+
+        $result = (new GenerateAssetInvoice)->handle(new Request([
+            'domain' => 'assetrenewal.com',
+            'type' => 'domain',
+            'invoice_date' => '2026-11-16',
+        ]));
+
+        $payload = json_decode((string) $result->content(), true);
+        $this->assertSame('success', $payload['status'], $payload['message'] ?? '');
+
+        $item = Invoice::findOrFail($payload['invoice']['id'])->items()->firstOrFail();
+
+        $this->assertSame('2027-11-20', $item->expiry_date->format('Y-m-d'));
+    }
+
+    public function test_default_expiry_leaves_a_next_financial_year_expiry_alone(): void
+    {
+        $client = $this->client();
+        $domain = Domain::create([
+            'tld' => 'nextyear.com',
+            'client_id' => $client->id,
+            'expiry_date' => '2027-06-15',
+        ]);
+
+        $result = (new GenerateServiceInvoice)->handle(new Request([
+            'client_id' => $client->id,
+            'items' => json_encode([
+                ['itemable_type' => 'domain', 'itemable_id' => $domain->id],
+            ]),
+            'date' => '2026-06-15',
+        ]));
+
+        $payload = json_decode((string) $result->content(), true);
+        $this->assertSame('success', $payload['status'], $payload['message'] ?? '');
+
+        $item = Invoice::findOrFail($payload['invoice']['id'])->items()->firstOrFail();
+
+        $this->assertSame('2027-06-15', $item->expiry_date->format('Y-m-d'));
+    }
+
+    public function test_default_expiry_advances_an_already_expired_asset(): void
+    {
+        $client = $this->client();
+        $domain = Domain::create([
+            'tld' => 'expiredrenewal.com',
+            'client_id' => $client->id,
+            'expiry_date' => '2026-05-01',
+        ]);
+
+        $result = (new GenerateServiceInvoice)->handle(new Request([
+            'client_id' => $client->id,
+            'items' => json_encode([
+                ['itemable_type' => 'domain', 'itemable_id' => $domain->id],
+            ]),
+            'date' => '2026-11-16',
+        ]));
+
+        $payload = json_decode((string) $result->content(), true);
+        $this->assertSame('success', $payload['status'], $payload['message'] ?? '');
+
+        $item = Invoice::findOrFail($payload['invoice']['id'])->items()->firstOrFail();
+
+        $this->assertSame('2027-05-01', $item->expiry_date->format('Y-m-d'));
+    }
+
+    public function test_explicit_expiry_date_still_wins_over_the_default(): void
+    {
+        $client = $this->client();
+        $domain = Domain::create([
+            'tld' => 'explicitdefault.com',
+            'client_id' => $client->id,
+            'expiry_date' => '2026-11-20',
+        ]);
+
+        $result = (new GenerateServiceInvoice)->handle(new Request([
+            'client_id' => $client->id,
+            'items' => json_encode([
+                ['itemable_type' => 'domain', 'itemable_id' => $domain->id, 'expiry_date' => '2026-12-31'],
+            ]),
+            'date' => '2026-11-16',
+        ]));
+
+        $payload = json_decode((string) $result->content(), true);
+        $this->assertSame('success', $payload['status'], $payload['message'] ?? '');
+
+        $item = Invoice::findOrFail($payload['invoice']['id'])->items()->firstOrFail();
+
+        $this->assertSame('2026-12-31', $item->expiry_date->format('Y-m-d'));
+    }
+
+    public function test_service_invoice_rejects_an_asset_more_than_a_year_behind_without_creating_an_invoice(): void
+    {
+        $client = $this->client();
+        $domain = Domain::create([
+            'tld' => 'stale.com',
+            'client_id' => $client->id,
+            'expiry_date' => '2024-05-01',
+        ]);
+
+        $result = (new GenerateServiceInvoice)->handle(new Request([
+            'client_id' => $client->id,
+            'items' => json_encode([
+                ['itemable_type' => 'domain', 'itemable_id' => $domain->id],
+            ]),
+            'date' => '2026-11-16',
+        ]));
+
+        $payload = json_decode((string) $result->content(), true);
+
+        $this->assertSame('error', $payload['status']);
+        $this->assertStringContainsString('Domain stale.com', $payload['message']);
+        $this->assertStringContainsString('2024-05-01', $payload['message']);
+        $this->assertStringContainsString('2026-11-16', $payload['message']);
+        $this->assertStringContainsString('Set a current expiry date and invoice again', $payload['message']);
+        $this->assertSame(0, Invoice::count());
+    }
+
+    public function test_asset_invoice_rejects_an_asset_more_than_a_year_behind_without_creating_an_invoice(): void
+    {
+        $client = $this->client();
+        Domain::create([
+            'tld' => 'staleasset.com',
+            'client_id' => $client->id,
+            'expiry_date' => '2024-05-01',
+        ]);
+
+        $result = (new GenerateAssetInvoice)->handle(new Request([
+            'domain' => 'staleasset.com',
+            'type' => 'domain',
+            'invoice_date' => '2026-11-16',
+        ]));
+
+        $payload = json_decode((string) $result->content(), true);
+
+        $this->assertSame('error', $payload['status']);
+        $this->assertStringContainsString('Domain staleasset.com', $payload['message']);
+        $this->assertStringContainsString('2024-05-01', $payload['message']);
+        $this->assertStringContainsString('2026-11-16', $payload['message']);
+        $this->assertSame(0, Invoice::count());
+        $this->assertSame(0, InvoiceItem::count());
+    }
 }

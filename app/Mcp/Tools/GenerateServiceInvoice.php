@@ -138,16 +138,33 @@ class GenerateServiceInvoice extends Tool
                 ]);
             }
 
+            $invoiceDate = Carbon::parse($date);
+
+            // The label names the asset, so a rejected date says which one to fix.
+            $label = match ($type) {
+                'domain' => "Domain {$model->tld}",
+                'hosting' => "Hosting {$model->domain}",
+                'email' => "Email {$model->domain}",
+                default => 'Asset',
+            };
+
+            try {
+                // Term wins; without one, a same-year expiry becomes its renewal year.
+                // A date more than a year behind stops here, before anything is saved.
+                $shiftedExpiry = InvoiceTerm::resolve($model->expiry_date, $invoiceDate, $term, $label);
+            } catch (\InvalidArgumentException $e) {
+                return Response::json([
+                    'status' => 'error',
+                    'message' => "Item #{$index}: ".$e->getMessage(),
+                ]);
+            }
+
             if (! $model->client_id) {
                 $model->client_id = $client->id;
                 $model->save();
             } elseif ($model->client_id !== $client->id) {
                 $warnings[] = "Item #{$index}: Asset already belongs to client ID {$model->client_id}, not {$client->id}. Client not reassigned.";
             }
-
-            $invoiceDate = Carbon::parse($date);
-
-            $shiftedExpiry = InvoiceTerm::shift($model->expiry_date, $term);
 
             $price = $itemData['price'] ?? null;
 

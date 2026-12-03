@@ -7,6 +7,8 @@ use App\Models\Client;
 use App\Models\Domain;
 use App\Models\Email;
 use App\Models\Hosting;
+use App\Models\Invoice;
+use Carbon\Carbon;
 use Generator;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -33,7 +35,7 @@ class GenerateAssetInvoice extends Tool
         return [
             'domain' => $schema->string()->description('The domain name to generate the invoice for. Required unless cart is provided.'),
             'type' => $schema->string()->description('The type of asset (domain, hosting, email). Defaults to domain if not specified.'),
-            'cart' => $schema->string()->description('Optional. JSON array invoiced together. Asset entry: {"type":"domain|hosting|email","domain":"example.com","discount_value":0}. Extra entry: {"type":"extra","line_title":"...","price":500,"discount_value":0,"line_description":"...","line_duration":"..."}.'),
+            'cart' => $schema->string()->description('Optional. JSON array invoiced together. Asset entry: {"type":"domain|hosting|email","domain":"example.com","discount_value":0,"expiry_date":"2027-11-20"}. Extra entry: {"type":"extra","line_title":"...","price":500,"discount_value":0,"line_description":"...","line_duration":"..."}.'),
             'footnote' => $schema->string()->description('Optional. Custom footnote text stored on the invoice.'),
             'invoice_date' => $schema->string()->description('Optional. The date for the invoice (Y-m-d). Defaults to today.'),
             'client_id' => $schema->integer()->description('Optional. The ID of the client to assign to the asset if not already assigned.'),
@@ -151,6 +153,7 @@ class GenerateAssetInvoice extends Tool
                     'client' => $lastInvoice->client?->name,
                     'total' => $lastInvoice->total,
                 ] : null,
+                'lines' => $this->invoiceLines($lastInvoice),
             ];
 
             if ($warning) {
@@ -189,6 +192,7 @@ class GenerateAssetInvoice extends Tool
 
         $items = [];
         $itemDiscounts = [];
+        $itemExpiries = [];
         $extras = [];
         $clientId = null;
         $labels = [];
@@ -283,6 +287,18 @@ class GenerateAssetInvoice extends Tool
             }
 
             $itemDiscounts[count($items)] = $entry['discount_value'] ?? 0;
+
+            if (! empty($entry['expiry_date'])) {
+                try {
+                    $itemExpiries[count($items)] = Carbon::parse($entry['expiry_date'])->startOfDay();
+                } catch (\Exception $e) {
+                    return Response::json([
+                        'status' => 'error',
+                        'message' => "Cart entry #{$index}: invalid expiry_date '{$entry['expiry_date']}'. Use Y-m-d.",
+                    ]);
+                }
+            }
+
             $items[] = $model;
             $labels[] = "{$entryDomain} ({$type})";
         }
@@ -303,7 +319,7 @@ class GenerateAssetInvoice extends Tool
 
         try {
             if (! empty($items)) {
-                GenerateInvoiceJob::dispatchSync($items, $invoiceDate, $extras, $footnote, $itemDiscounts, $term);
+                GenerateInvoiceJob::dispatchSync($items, $invoiceDate, $extras, $footnote, $itemDiscounts, $term, $itemExpiries);
                 $lastInvoice = $items[0]->getLastInvoice();
             } else {
                 $client = Client::find($clientIdInput);
@@ -343,6 +359,7 @@ class GenerateAssetInvoice extends Tool
                     'client' => $lastInvoice->client?->name,
                     'total' => $lastInvoice->total,
                 ] : null,
+                'lines' => $this->invoiceLines($lastInvoice),
             ]);
         } catch (\Exception $e) {
             return Response::json([
@@ -350,6 +367,25 @@ class GenerateAssetInvoice extends Tool
                 'message' => 'Failed to generate cart invoice: '.$e->getMessage(),
             ]);
         }
+    }
+
+    protected function invoiceLines(?Invoice $invoice): array
+    {
+        if (! $invoice) {
+            return [];
+        }
+
+        return $invoice->items->map(function ($line) {
+            $itemable = $line->itemable;
+
+            return [
+                'itemable_type' => strtolower(class_basename($line->itemable_type)),
+                'itemable_id' => $line->itemable_id,
+                'domain' => $itemable instanceof Domain ? $itemable->tld : $itemable?->domain,
+                'expiry_date' => $line->expiry_date?->format('Y-m-d'),
+                'price' => $line->price,
+            ];
+        })->all();
     }
 
     protected function resolveAsset(string $type, string $domainName): mixed

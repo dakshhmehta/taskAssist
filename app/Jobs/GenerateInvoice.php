@@ -40,6 +40,11 @@ class GenerateInvoice implements ShouldQueue
     public $itemDiscounts;
 
     /**
+     * Per-item expiry overrides keyed by the item index in $items.
+     */
+    public $itemExpiries;
+
+    /**
      * Number of years to advance the line expiry by.
      */
     public $term = 0;
@@ -49,7 +54,7 @@ class GenerateInvoice implements ShouldQueue
      *
      * @param array $items Array of Domain, Hosting, or Email objects
      */
-    public function __construct(array $items, $invoiceDate = null, array $extras = [], ?string $footnote = null, array $itemDiscounts = [], int $term = 0)
+    public function __construct(array $items, $invoiceDate = null, array $extras = [], ?string $footnote = null, array $itemDiscounts = [], int $term = 0, array $itemExpiries = [])
     {
         $this->items = $items;
         $this->invoiceDate = $invoiceDate;
@@ -57,6 +62,7 @@ class GenerateInvoice implements ShouldQueue
         $this->footnote = $footnote;
         $this->itemDiscounts = $itemDiscounts;
         $this->term = $term;
+        $this->itemExpiries = $itemExpiries;
     }
 
     /**
@@ -88,6 +94,29 @@ class GenerateInvoice implements ShouldQueue
             throw new \Exception('No client found for the first item.');
         }
 
+        // Resolve every line expiry before writing anything, so a date more than
+        // a year behind throws and leaves no invoice or items behind.
+        $invoiceDate = \Carbon\Carbon::parse($this->invoiceDate ?? now());
+
+        $expiries = [];
+
+        foreach ($this->items as $index => $item) {
+            if ($item == null) continue;
+
+            $expiries[$index] = $this->itemExpiries[$index] ?? InvoiceTerm::resolve(
+                $item->expiry_date,
+                $invoiceDate,
+                $this->term,
+                // The label names the asset, so a rejected date says which one to fix.
+                match (true) {
+                    $item instanceof Domain => "Domain {$item->tld}",
+                    $item instanceof Hosting => "Hosting {$item->domain}",
+                    $item instanceof Email => "Email {$item->domain}",
+                    default => 'Asset',
+                }
+            );
+        }
+
         // 1. Set the Invoice Date to Today and Serial number with nextInvoiceNumber helper method
         $invoice = Invoice::create([
             'invoice_no' => Invoice::nextInvoiceNumber('DH-', $this->invoiceDate),
@@ -103,8 +132,9 @@ class GenerateInvoice implements ShouldQueue
             // Determine the itemable type
             $itemableType = get_class($item);
 
-            // Domain, hosting and email lines are advanced by the requested term.
-            $expiry = InvoiceTerm::shift($item->expiry_date, $this->term);
+            // The expiry resolved above: explicit per-item date, term shift or
+            // the renewal-year default.
+            $expiry = $expiries[$index] ?? null;
 
             // 4. Set the price based on item type and config
             $price = 0;

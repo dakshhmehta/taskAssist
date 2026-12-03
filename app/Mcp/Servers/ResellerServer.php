@@ -11,6 +11,7 @@ use App\Mcp\Tools\GetInvoice;
 use App\Mcp\Tools\GetNewAssetsWithoutInvoices;
 use App\Mcp\Tools\GetResellerBalance;
 use App\Mcp\Tools\GetUpcomingRenewals;
+use App\Mcp\Tools\ListAssets;
 use App\Mcp\Tools\ListNotifications;
 use App\Mcp\Tools\ListPendingProformas;
 use App\Mcp\Tools\MarkInvoiceAsPaid;
@@ -35,6 +36,7 @@ class ResellerServer extends Server
         Search::class,
         GetResellerBalance::class,
         GetUpcomingRenewals::class,
+        ListAssets::class,
         GetInvoice::class,
         // UpdateInvoice::class,
         SendInvoiceEmail::class,
