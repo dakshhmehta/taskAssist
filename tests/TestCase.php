@@ -8,6 +8,16 @@ abstract class TestCase extends BaseTestCase
 {
     use CreatesApplication;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // A throwaway key pair keeps Passport signing tests off the real keys.
+        if (class_exists(\Laravel\Passport\Passport::class)) {
+            \Laravel\Passport\Passport::loadKeysFrom(base_path('tests/fixtures/passport'));
+        }
+    }
+
     /**
      * Read a protected server property (laravel/mcp made $tools/$version protected).
      *

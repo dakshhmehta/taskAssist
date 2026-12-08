@@ -14,7 +14,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Laravel\Sanctum\HasApiTokens;
+use Laravel\Passport\HasApiTokens;
 use Romininteractive\Transaction\Traits\HasTransactions;
 use Spatie\Activitylog\Traits\LogsActivity;
 
@@ -45,6 +45,7 @@ class User extends Authenticatable implements HasAvatar
         'biometric_id',
         'is_probation',
         'is_disabled',
+        'mcp_enabled',
         'calendar_token',
         'notes',
     ];
@@ -71,6 +72,7 @@ class User extends Authenticatable implements HasAvatar
             'password' => 'hashed',
             'is_probation' => 'boolean',
             'is_disabled' => 'boolean',
+            'mcp_enabled' => 'boolean',
         ];
     }
 
@@ -95,8 +97,17 @@ class User extends Authenticatable implements HasAvatar
             : $this->getFilamentAvatarUrl();
     }
 
+    /**
+     * Turning MCP access off ends every token the account already holds.
+     */
     protected static function booted(): void
     {
+        static::updated(function (User $user) {
+            if ($user->wasChanged('mcp_enabled') && ! $user->mcp_enabled) {
+                $user->tokens()->update(['revoked' => true]);
+            }
+        });
+
         static::saved(function (User $user) {
             if (! $user->wasChanged('avatar_path')) {
                 return;

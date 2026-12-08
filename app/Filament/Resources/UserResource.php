@@ -56,6 +56,10 @@ class UserResource extends Resource
                 Forms\Components\Toggle::make('is_disabled')
                     ->label('Is Disabled')
                     ->default(false),
+                Forms\Components\Toggle::make('mcp_enabled')
+                    ->label('Enable MCP access')
+                    ->helperText('Let this user sign in to the MCP server with OAuth.')
+                    ->default(false),
             ]);
     }
 
