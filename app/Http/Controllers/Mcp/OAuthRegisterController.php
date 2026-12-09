@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Laravel\Passport\ClientRepository;
+use Laravel\Passport\Passport;
 
 /**
  * Dynamic client registration for MCP clients (RFC 7591).
@@ -32,13 +33,25 @@ class OAuthRegisterController
 
         // Passport 12 stores a single redirect URI per client; MCP clients send one.
         $redirect = $validated['redirect_uris'][0];
+        $name = $request->input('client_name') ?: 'MCP client';
 
-        $client = $clients->create(
-            userId: null,
-            name: $request->input('client_name') ?: 'MCP client',
-            redirect: $redirect,
-            confidential: false
-        );
+        // Reconnecting a client must not leave another public row behind: reuse
+        // the same public client for the same name and redirect.
+        $client = Passport::client()->newQuery()
+            ->where('name', $name)
+            ->where('redirect', $redirect)
+            ->whereNull('secret')
+            ->where('revoked', false)
+            ->first();
+
+        if (! $client) {
+            $client = $clients->create(
+                userId: null,
+                name: $name,
+                redirect: $redirect,
+                confidential: false
+            );
+        }
 
         return response()->json([
             'client_id' => (string) $client->id,

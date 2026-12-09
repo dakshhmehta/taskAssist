@@ -55,8 +55,21 @@ class McpOAuthTest extends TestCase
         ]);
     }
 
-    public function test_client_registration_accepts_a_loopback_redirect(): void
+    public function test_registering_the_same_client_twice_reuses_one_row(): void
     {
+        $body = [
+            'client_name' => 'Claude Desktop',
+            'redirect_uris' => ['https://claude.ai/api/mcp/auth_callback'],
+        ];
+
+        $first = $this->postJson('/oauth/register', $body)->json('client_id');
+        $second = $this->postJson('/oauth/register', $body)->json('client_id');
+
+        $this->assertSame($first, $second);
+        $this->assertSame(1, \Laravel\Passport\Client::where('name', 'Claude Desktop')->count());
+    }
+
+    public function test_client_registration_accepts_a_loopback_redirect(): void    {
         $this->postJson('/oauth/register', [
             'redirect_uris' => ['http://127.0.0.1:33418/callback'],
         ])->assertCreated();
