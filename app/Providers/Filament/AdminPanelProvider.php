@@ -42,6 +42,11 @@ class AdminPanelProvider extends PanelProvider
                     ->icon('heroicon-o-pencil-square')
                     ->url(fn (): string => MyNotes::getUrl())
                     ->sort(1),
+                \Filament\Navigation\MenuItem::make()
+                    ->label('MCP access')
+                    ->icon('heroicon-o-key')
+                    ->url(fn (): string => \App\Filament\Pages\McpAccess::getUrl())
+                    ->sort(2),
             ])
             ->databaseNotifications()
             ->databaseNotificationsPolling('180s')

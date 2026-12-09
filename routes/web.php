@@ -10,6 +10,12 @@ Route::get('/', function () {
     return view('welcome');
 });
 
+// Laravel's auth middleware sends a signed-out visitor to route('login'), which
+// did not exist here: the panel login does. Without this route the OAuth
+// authorize URL (what an MCP client opens in the browser) died with a 500 and
+// the client reported "authorization failed".
+Route::redirect('/login', '/admin/login')->name('login');
+
 Route::group(['middleware' => 'auth'], function(){
     Route::get('standup', [WeeklyPlanController::class, 'getStandupsheet']);
     Route::get('weekly-plan', [WeeklyPlanController::class, 'get']);

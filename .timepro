@@ -1,1 +1,2 @@
 TAG=taskAssist
+EXCLUDE_TASKS=3429,3637

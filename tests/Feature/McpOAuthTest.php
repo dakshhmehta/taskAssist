@@ -114,6 +114,82 @@ class McpOAuthTest extends TestCase
             ->assertForbidden();
     }
 
+    /**
+     * The URL an MCP client opens in the browser. Signed out it must lead to the
+     * panel login, not a 500: that 500 read as "client authorization failed".
+     */
+    public function test_a_signed_out_browser_is_sent_to_the_panel_login(): void
+    {
+        $this->assertSame(url('/login'), route('login'));
+
+        $clientId = $this->postJson('/oauth/register', [
+            'redirect_uris' => ['https://claude.ai/api/mcp/auth_callback'],
+        ])->json('client_id');
+
+        $url = '/oauth/authorize?'.http_build_query([
+            'client_id' => $clientId,
+            'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback',
+            'response_type' => 'code',
+            'scope' => 'mcp:use',
+            'state' => 'xyz123',
+            'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', 'verifier', true)), '+/', '-_'), '='),
+            'code_challenge_method' => 'S256',
+        ]);
+
+        $this->get($url)->assertRedirect('/login');
+
+        $this->get('/login')->assertRedirect('/admin/login');
+    }
+
+    public function test_the_full_code_flow_issues_a_token_that_reaches_the_mcp_server(): void
+    {
+        $user = $this->userWithMcp(true);
+
+        $clientId = $this->postJson('/oauth/register', [
+            'client_name' => 'Claude Desktop',
+            'redirect_uris' => ['https://claude.ai/api/mcp/auth_callback'],
+        ])->json('client_id');
+
+        $verifier = str()->random(64);
+        $params = [
+            'client_id' => $clientId,
+            'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback',
+            'response_type' => 'code',
+            'scope' => 'mcp:use',
+            'state' => 'xyz123',
+            'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='),
+            'code_challenge_method' => 'S256',
+        ];
+
+        $this->actingAs($user)
+            ->get('/oauth/authorize?'.http_build_query($params))
+            ->assertOk();
+
+        $redirect = $this->post('/oauth/authorize', $params)->assertRedirect();
+        $location = $redirect->headers->get('Location');
+        $this->assertStringStartsWith('https://claude.ai/api/mcp/auth_callback?', $location);
+
+        parse_str(parse_url($location, PHP_URL_QUERY), $query);
+        $this->assertSame('xyz123', $query['state']);
+        $this->assertNotEmpty($query['code']);
+
+        $token = $this->post('/oauth/token', [
+            'grant_type' => 'authorization_code',
+            'client_id' => $clientId,
+            'redirect_uri' => 'https://claude.ai/api/mcp/auth_callback',
+            'code' => $query['code'],
+            'code_verifier' => $verifier,
+        ])->assertOk()->json();
+
+        $this->assertNotEmpty($token['access_token']);
+        $this->assertNotEmpty($token['refresh_token']);
+
+        auth()->forgetGuards();
+
+        // Reaching the route means the token's mcp:use scope passed the check.
+        $this->withToken($token['access_token'])->getJson('/mcp/tasks')->assertStatus(405);
+    }
+
     public function test_turning_mcp_off_revokes_existing_tokens(): void
     {
         $user = $this->userWithMcp(true);
