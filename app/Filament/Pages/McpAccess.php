@@ -27,6 +27,8 @@ class McpAccess extends Page implements HasTable
 
     protected static string $view = 'filament.pages.mcp-access';
 
+    protected static bool $shouldRegisterNavigation = false;
+
     public function table(Table $table): Table
     {
         return $table

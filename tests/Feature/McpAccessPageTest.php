@@ -49,6 +49,12 @@ class McpAccessPageTest extends TestCase
         return $token;
     }
 
+    public function test_the_page_stays_out_of_the_main_navigation_and_is_reachable_from_the_user_menu(): void
+    {
+        $this->assertFalse(McpAccess::shouldRegisterNavigation());
+        $this->assertSame(url('/admin/mcp-access'), McpAccess::getUrl());
+    }
+
     public function test_a_user_sees_only_their_own_apps_and_client_ids(): void
     {
         $user = User::factory()->create();
