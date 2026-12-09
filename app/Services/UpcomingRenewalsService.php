@@ -15,9 +15,37 @@ class UpcomingRenewalsService
         $today = now()->startOfDay();
         $tillDate = $this->resolveTillDate($tillDate);
 
+        $domains = $this->getDomains($domainFilter, $tillDate, $today);
+        $domainIndex = $domains->keyBy(fn (array $renewal) => $this->renewalKey($renewal));
+
+        // A hosting whose expiry matches its domain is the same renewal: keep one
+        // line and label it, instead of reminding twice for the same date.
+        $mergedIntoDomain = [];
+
+        $hostings = $this->getHostings($domainFilter, $tillDate, $today)
+            ->reject(function (array $hosting) use ($domainIndex, &$mergedIntoDomain) {
+                $key = $this->renewalKey($hosting);
+
+                if (! $domainIndex->has($key)) {
+                    return false;
+                }
+
+                $mergedIntoDomain[$key] = true;
+
+                return true;
+            });
+
+        $domains = $domains->map(function (array $renewal) use ($mergedIntoDomain) {
+            if (isset($mergedIntoDomain[$this->renewalKey($renewal)])) {
+                $renewal['type'] = 'Domain + Hosting';
+            }
+
+            return $renewal;
+        });
+
         return collect()
-            ->merge($this->getDomains($domainFilter, $tillDate, $today))
-            ->merge($this->getHostings($domainFilter, $tillDate, $today))
+            ->merge($domains)
+            ->merge($hostings)
             ->merge($this->getEmails($domainFilter, $tillDate, $today))
             ->sortBy([
                 ['is_expired', 'desc'],
@@ -25,6 +53,14 @@ class UpcomingRenewalsService
                 ['domain', 'asc'],
             ])
             ->values();
+    }
+
+    /**
+     * Identifies one renewal: the domain and the day it expires.
+     */
+    protected function renewalKey(array $renewal): string
+    {
+        return $renewal['domain'].'|'.substr($renewal['expiry_date'], 0, 10);
     }
 
     protected function resolveTillDate(Carbon|string|null $tillDate): Carbon

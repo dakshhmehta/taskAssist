@@ -33,6 +33,10 @@ class SyncDomainsFromResellerClubCommand extends Command
      */
     public function handle()
     {
+        // Local repair first: it needs no network and cleans rows that drifted
+        // before the domain save hook existed.
+        $this->alignHostingExpiry();
+
         // Domains
         $this->getDomains();
         $this->getDomains('new');
@@ -46,6 +50,37 @@ class SyncDomainsFromResellerClubCommand extends Command
 
         $this->getWHMHostings('romin');
         $this->getWHMHostings('dristal');
+    }
+
+    /**
+     * Copy each hosting expiry from its linked domain. A domain save already
+     * does this; the sweep catches rows written before that hook existed or
+     * written by a bulk query that fires no model events. Returns how many
+     * hostings it corrected.
+     */
+    public function alignHostingExpiry(): int
+    {
+        $changed = 0;
+
+        Hosting::query()
+            ->whereNotNull('expiry_date')
+            ->with('domainLink')
+            ->chunkById(200, function ($hostings) use (&$changed) {
+                foreach ($hostings as $hosting) {
+                    $domainExpiry = $hosting->domainLink?->expiry_date;
+
+                    if (! $domainExpiry || $hosting->expiry_date->equalTo($domainExpiry)) {
+                        continue;
+                    }
+
+                    $hosting->expiry_date = $domainExpiry;
+                    $hosting->save();
+
+                    $changed++;
+                }
+            });
+
+        return $changed;
     }
 
     public function getGSuites()

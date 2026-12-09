@@ -26,6 +26,19 @@ class Domain extends Model
         'ignored_at' => 'datetime',
     ];
 
+    /**
+     * A domain expiry that moves in the portal, an import or a sync moves the
+     * hosting expiry with it, so the daily reminder never chases a stale date.
+     */
+    protected static function booted(): void
+    {
+        static::updated(function (Domain $domain) {
+            if ($domain->wasChanged('expiry_date') && $domain->hosting) {
+                $domain->hosting->sync();
+            }
+        });
+    }
+
     public function sync()
     {
         $rc = ResellerClub::fetch($this->tld);
