@@ -106,9 +106,11 @@ class SyncDomainsFromResellerClubCommand extends Command
         $this->table($tableHeader, $tableData);
     }
 
-    public function getDomains($mode = 'expiring')
+    public function getDomains($mode = 'expiring', ?array $domains = null)
     {
-        $domains = ResellerClub::getDomains($mode);
+        // The rows come from ResellerClub in a real run, and are handed in by a
+        // test that must not touch the network.
+        $domains ??= ResellerClub::getDomains($mode);
 
         if (is_string($domains)) {
             $this->error($domains);
@@ -125,6 +127,10 @@ class SyncDomainsFromResellerClubCommand extends Command
                 'tld' => $domains[$i]['entity.description'],
             ]);
             $domain->expiry_date = date('Y-m-d H:i:s', $domains[$i]['orders.endtime']);
+
+            // The portal still lists it, so an archive made by hand ends here.
+            $domain->unarchiveOnSync();
+
             $domain->save();
 
             if ($domain->hosting) {
@@ -149,7 +155,7 @@ class SyncDomainsFromResellerClubCommand extends Command
             try {
                 $domain->sync();
 
-                $domain->unIgnore();
+                $domain->unarchive();
 
                 $domainTableData[] = [$domain->tld, $domain->expiry_date->format('d-m-Y')];
             } catch (\Exception $e) {
@@ -202,6 +208,9 @@ class SyncDomainsFromResellerClubCommand extends Command
 
             $hosting->client_id = $hosting->getLastInvoice()?->client_id;
 
+            // Seen on the server, so an archive made by hand ends here.
+            $hosting->unarchiveOnSync();
+
             $hosting->save();
 
             Site::firstOrCreate(['domain' => 'https://' . $hosting->domain]);
@@ -234,9 +243,9 @@ class SyncDomainsFromResellerClubCommand extends Command
         return $package->id;
     }
 
-    public function getLinuxHostingsIN()
+    public function getLinuxHostingsIN(?array $hostings = null)
     {
-        $hostings = ResellerClub::getHostings('in');
+        $hostings ??= ResellerClub::getHostings('in');
 
         if (is_string($hostings)) {
             $this->error($hostings);
@@ -256,6 +265,9 @@ class SyncDomainsFromResellerClubCommand extends Command
 
             $hosting->client_id = $hosting->getLastInvoice()?->client_id;
 
+            // Seen in the portal, so an archive made by hand ends here.
+            $hosting->unarchiveOnSync();
+
             $hosting->save();
 
             $hostingTableData[] = [$hostings[$i]['entity.description'], optional($hosting->expiry_date)->format('d-m-Y')];
@@ -265,9 +277,9 @@ class SyncDomainsFromResellerClubCommand extends Command
         $this->table($hostingTableHeader, $hostingTableData);
     }
 
-    public function getLinuxHostingsUS()
+    public function getLinuxHostingsUS(?array $hostings = null)
     {
-        $hostings = ResellerClub::getHostings('us');
+        $hostings ??= ResellerClub::getHostings('us');
 
         if (is_string($hostings)) {
             $this->error($hostings);
@@ -286,6 +298,9 @@ class SyncDomainsFromResellerClubCommand extends Command
             $hosting->server = 'rc-us-linux';
 
             $hosting->client_id = $hosting->getLastInvoice()?->client_id;
+
+            // Seen in the portal, so an archive made by hand ends here.
+            $hosting->unarchiveOnSync();
 
             $hosting->save();
 

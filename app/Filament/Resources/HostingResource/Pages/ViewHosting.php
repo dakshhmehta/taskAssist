@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\HostingResource\Pages;
 
+use App\Filament\Concerns\ArchivesRecords;
 use App\Filament\Resources\HostingResource;
 use Filament\Actions;
 use Filament\Infolists\Components\Section;
@@ -11,6 +12,8 @@ use Filament\Resources\Pages\ViewRecord;
 
 class ViewHosting extends ViewRecord
 {
+    use ArchivesRecords;
+
     protected static string $resource = HostingResource::class;
 
     public function infolist(Infolist $infolist): Infolist
@@ -40,6 +43,14 @@ class ViewHosting extends ViewRecord
                             ->label('Terminated At')
                             ->dateTime('d-m-Y H:i')
                             ->placeholder('-'),
+                        TextEntry::make('ignored_at')
+                            ->label('Archived At')
+                            ->dateTime('d-m-Y H:i')
+                            ->placeholder('Not archived'),
+                        TextEntry::make('ignored_remark')
+                            ->label('Archive Remark')
+                            ->placeholder('-')
+                            ->columnSpanFull(),
                     ])
                     ->columns(2),
             ]);
@@ -49,6 +60,8 @@ class ViewHosting extends ViewRecord
     {
         return [
             Actions\EditAction::make(),
+
+            ...$this->archiveHeaderActions(),
         ];
     }
 }

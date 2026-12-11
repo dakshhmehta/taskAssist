@@ -35,7 +35,7 @@ class DomainResource extends Resource
     {
         return [
             'Expiry' => $record->expiry_date->format(config('app.date_format')),
-            'Ignored' => $record->isIgnored() ? 'Yes' : 'No',
+            'Archived' => $record->isArchived() ? 'Yes' : 'No',
         ];
     }
 
@@ -70,11 +70,11 @@ class DomainResource extends Resource
             ->defaultSort('expiry_date', 'DESC')
             ->filters([
                 SelectFilter::make('ignored')
-                    ->label('Ignore Status')
+                    ->label('Archive Status')
                     ->placeholder('All')
                     ->options([
-                        'unignored' => 'Unignored Only',
-                        'ignored' => 'Only Ignored',
+                        'unignored' => 'Active Only',
+                        'ignored' => 'Only Archived',
                     ])
                     ->default('unignored')
                     ->query(function (Builder $query, array $data) {
@@ -109,17 +109,28 @@ class DomainResource extends Resource
 
                 CommentsAction::make(),
 
-                Action::make('doIgnore')
-                    ->label('Ignore')
-                    ->icon('heroicon-o-x-circle')
-                    ->action(fn(Domain $domain) => $domain->ignore())
-                    ->visible(fn(Domain $domain) => !$domain->isIgnored())
+                Action::make('doArchive')
+                    ->label('Archive')
+                    ->icon('heroicon-o-archive-box')
+                    ->form([
+                        Forms\Components\Textarea::make('remark')
+                            ->label('Remark')
+                            ->helperText('Why this domain is being archived. Kept with the record.')
+                            ->required()
+                            ->rows(3)
+                            ->maxLength(500),
+                    ])
+                    ->action(fn(Domain $domain, array $data) => $domain->archive($data['remark']))
+                    ->visible(fn(Domain $domain) => !$domain->isArchived())
                     ->color('danger'),
 
-                Action::make('doUnIgnore')
-                    ->label('Unignore')
-                    ->action(fn(Domain $domain) => $domain->unIgnore())
-                    ->visible(fn(Domain $domain) => $domain->isIgnored())
+                Action::make('doUnarchive')
+                    ->label('Unarchive')
+                    ->icon('heroicon-o-archive-box-arrow-down')
+                    ->requiresConfirmation()
+                    ->modalDescription('It returns to the active lists and the renewal reminders. The archive remark is cleared.')
+                    ->action(fn(Domain $domain) => $domain->unarchive())
+                    ->visible(fn(Domain $domain) => $domain->isArchived())
                     ->color('warning'),
 
                 // Action button for the Generate Invoice button, if the domain is not invoiced and refresh row when clicked

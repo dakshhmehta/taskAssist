@@ -3,8 +3,8 @@
 namespace App\Models;
 
 use App\ResellerClub;
+use App\Traits\ArchivableTrait;
 use App\Traits\CustomLogOptions;
-use App\Traits\IgnorableTrait;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -15,7 +15,7 @@ class Domain extends Model
 {
     use HasFactory;
 
-    use LogsActivity, CustomLogOptions, IgnorableTrait;
+    use LogsActivity, CustomLogOptions, ArchivableTrait;
 
     use HasFilamentComments;
 

@@ -96,11 +96,11 @@ class HostingResource extends Resource
             ->defaultSort('expiry_date', 'ASC')
             ->filters([
                 SelectFilter::make('ignored')
-                    ->label('Ignore Status')
+                    ->label('Archive Status')
                     ->placeholder('All')
                     ->options([
-                        'unignored' => 'Unignored Only',
-                        'ignored' => 'Only Ignored',
+                        'unignored' => 'Active Only',
+                        'ignored' => 'Only Archived',
                     ])
                     ->default('unignored')
                     ->query(function (Builder $query, array $data) {
