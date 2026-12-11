@@ -65,4 +65,73 @@ class UpcomingRenewalsServiceTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_a_suspended_hosting_is_not_chased(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-06-25'));
+
+        Hosting::create([
+            'domain' => 'suspended.com',
+            'expiry_date' => Carbon::parse('2026-07-01'),
+            'suspended_at' => Carbon::parse('2026-06-01'),
+        ]);
+
+        Hosting::create([
+            'domain' => 'running.com',
+            'expiry_date' => Carbon::parse('2026-07-01'),
+        ]);
+
+        $domains = app(UpcomingRenewalsService::class)
+            ->getRenewals(tillDate: Carbon::parse('2026-07-25'))
+            ->pluck('domain');
+
+        $this->assertNotContains('suspended.com', $domains);
+        $this->assertContains('running.com', $domains);
+
+        Carbon::setTestNow();
+    }
+
+    public function test_a_terminated_hosting_is_not_chased(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-06-25'));
+
+        Hosting::create([
+            'domain' => 'terminated.com',
+            'expiry_date' => Carbon::parse('2026-07-01'),
+            'terminated_at' => Carbon::parse('2026-06-01'),
+        ]);
+
+        $domains = app(UpcomingRenewalsService::class)
+            ->getRenewals(tillDate: Carbon::parse('2026-07-25'))
+            ->pluck('domain');
+
+        $this->assertNotContains('terminated.com', $domains);
+
+        Carbon::setTestNow();
+    }
+
+    public function test_a_hosting_whose_domain_is_archived_is_not_chased(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-06-25'));
+
+        // The client is gone, so the domain was archived. Its hosting was never
+        // archived by hand, yet it must not chase a renewal.
+        Domain::create([
+            'tld' => 'left-the-client.com',
+            'expiry_date' => Carbon::parse('2026-07-01'),
+            'ignored_at' => now(),
+        ]);
+
+        Hosting::create([
+            'domain' => 'left-the-client.com',
+            'expiry_date' => Carbon::parse('2026-07-01'),
+        ]);
+
+        $renewals = app(UpcomingRenewalsService::class)
+            ->getRenewals(tillDate: Carbon::parse('2026-07-25'));
+
+        $this->assertTrue($renewals->isEmpty());
+
+        Carbon::setTestNow();
+    }
 }

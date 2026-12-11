@@ -6,6 +6,7 @@ use App\Models\Domain;
 use App\Models\Email;
 use App\Models\Hosting;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class UpcomingRenewalsService
@@ -105,7 +106,11 @@ class UpcomingRenewalsService
         $query = Hosting::query()
             ->whereNotNull('expiry_date')
             ->with('client.account')
-            ->excludeIgnored();
+            ->excludeIgnored()
+            // A suspended or terminated hosting is not renewing, and neither is
+            // a hosting whose domain the team archived, so neither is chased.
+            ->active()
+            ->whereDoesntHave('domainLink', fn (Builder $query) => $query->whereNotNull('ignored_at'));
 
         if ($domainFilter) {
             $query->where('domain', 'like', "%{$domainFilter}%");
